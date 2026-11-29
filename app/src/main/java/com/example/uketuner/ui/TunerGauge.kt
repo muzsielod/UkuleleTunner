@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
@@ -30,8 +29,10 @@ internal fun TunerGauge(
     isInTune: Boolean
 ) {
     val needleColor = if (isInTune) TunerPalette.mint else TunerPalette.amber
-    val movementGlow = remember { Animatable(0f) }
+    val movementTrailAlpha = remember { Animatable(0f) }
     var previousCents by remember { mutableStateOf<Double?>(null) }
+    var trailStartCents by remember { mutableStateOf<Double?>(null) }
+    var trailEndCents by remember { mutableStateOf<Double?>(null) }
 
     LaunchedEffect(centsDeviation) {
         val previous = previousCents
@@ -40,13 +41,15 @@ internal fun TunerGauge(
             previous != null &&
             abs(centsDeviation - previous) > NEEDLE_MOVEMENT_THRESHOLD_CENTS
         ) {
-            movementGlow.snapTo(MAX_GLOW_ALPHA)
+            trailStartCents = previous
+            trailEndCents = centsDeviation
+            movementTrailAlpha.snapTo(MAX_TRAIL_ALPHA)
         }
 
         previousCents = centsDeviation
-        movementGlow.animateTo(
+        movementTrailAlpha.animateTo(
             targetValue = 0f,
-            animationSpec = tween(durationMillis = GLOW_FADE_DURATION_MILLIS)
+            animationSpec = tween(durationMillis = TRAIL_FADE_DURATION_MILLIS)
         )
     }
 
@@ -72,14 +75,43 @@ internal fun TunerGauge(
 
         drawGaugeTicks(centerX, centerY, radius)
 
-        if (movementGlow.value > 0f) {
-            drawMovementGlow(pivot, needleColor, movementGlow.value)
-        }
-
         val boundedCents = (centsDeviation ?: 0.0).coerceIn(
             -MAX_DISPLAYED_CENTS,
             MAX_DISPLAYED_CENTS
         )
+
+        // Faint afterimages follow the needle's swept path, away from the pivot.
+        val trailStart = trailStartCents
+        val trailEnd = trailEndCents
+        if (movementTrailAlpha.value > 0f && trailStart != null && trailEnd != null) {
+            for (index in 0 until TRAIL_GHOST_COUNT) {
+                val progress = (index + 1f) / (TRAIL_GHOST_COUNT + 1f)
+                val ghostCents = (
+                    trailStart + (trailEnd - trailStart) * progress
+                ).coerceIn(-MAX_DISPLAYED_CENTS, MAX_DISPLAYED_CENTS)
+                val ghostAngle = Math.toRadians(
+                    NEEDLE_NEUTRAL_ANGLE_DEGREES +
+                        ghostCents * (NEEDLE_RANGE_DEGREES / MAX_DISPLAYED_CENTS)
+                )
+                val ghostEnd = Offset(
+                    x = centerX + cos(ghostAngle).toFloat() *
+                        (radius - NEEDLE_LENGTH_OFFSET_DP.dp.toPx()),
+                    y = centerY + sin(ghostAngle).toFloat() *
+                        (radius - NEEDLE_LENGTH_OFFSET_DP.dp.toPx())
+                )
+                val ghostAlpha = movementTrailAlpha.value *
+                    (1f - progress) * TRAIL_GHOST_OPACITY
+
+                drawLine(
+                    color = needleColor.copy(alpha = ghostAlpha),
+                    start = pivot,
+                    end = ghostEnd,
+                    strokeWidth = NEEDLE_STROKE_WIDTH_DP.dp.toPx() + TRAIL_SHADOW_EXTRA_WIDTH_DP.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
         val needleAngle = Math.toRadians(
             NEEDLE_NEUTRAL_ANGLE_DEGREES +
                 boundedCents * (NEEDLE_RANGE_DEGREES / MAX_DISPLAYED_CENTS)
@@ -132,24 +164,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGaugeTicks(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMovementGlow(
-    pivot: Offset,
-    color: androidx.compose.ui.graphics.Color,
-    alpha: Float
-) {
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                color.copy(alpha = alpha),
-                color.copy(alpha = 0f)
-            ),
-            center = pivot,
-            radius = GLOW_RADIUS_DP.dp.toPx()
-        ),
-        radius = GLOW_RADIUS_DP.dp.toPx(),
-        center = pivot
-    )
-}
 
 private const val GAUGE_HEIGHT_DP = 150
 private const val MAX_DISPLAYED_CENTS = 35.0
@@ -163,6 +177,8 @@ private const val TICK_STROKE_WIDTH_DP = 2
 private const val NEEDLE_LENGTH_OFFSET_DP = 25
 private const val NEEDLE_STROKE_WIDTH_DP = 3
 private const val PIVOT_RADIUS_DP = 7
-private const val GLOW_RADIUS_DP = 28
-private const val MAX_GLOW_ALPHA = 0.38f
-private const val GLOW_FADE_DURATION_MILLIS = 2_600
+private const val TRAIL_GHOST_COUNT = 4
+private const val TRAIL_GHOST_OPACITY = 0.30f
+private const val TRAIL_SHADOW_EXTRA_WIDTH_DP = 2
+private const val MAX_TRAIL_ALPHA = 0.9f
+private const val TRAIL_FADE_DURATION_MILLIS = 2_600
