@@ -2,6 +2,7 @@
 package com.example.uketuner.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 @Composable
@@ -49,7 +51,10 @@ internal fun TunerGauge(
         previousCents = centsDeviation
         movementTrailAlpha.animateTo(
             targetValue = 0f,
-            animationSpec = tween(durationMillis = TRAIL_FADE_DURATION_MILLIS)
+            animationSpec = tween(
+                durationMillis = TRAIL_FADE_DURATION_MILLIS,
+                easing = LinearEasing
+            )
         )
     }
 
@@ -80,14 +85,15 @@ internal fun TunerGauge(
             MAX_DISPLAYED_CENTS
         )
 
-        // Faint afterimages follow the needle's swept path, away from the pivot.
+        // A soft, tapered shadow trails just behind the moving needle.
         val trailStart = trailStartCents
         val trailEnd = trailEndCents
         if (movementTrailAlpha.value > 0f && trailStart != null && trailEnd != null) {
-            for (index in 0 until TRAIL_GHOST_COUNT) {
-                val progress = (index + 1f) / (TRAIL_GHOST_COUNT + 1f)
+            for (index in 1..TRAIL_GHOST_COUNT) {
+                // Start immediately behind the needle and taper quickly with distance.
+                val progress = index.toFloat() / TRAIL_GHOST_COUNT
                 val ghostCents = (
-                    trailStart + (trailEnd - trailStart) * progress
+                    trailEnd + (trailStart - trailEnd) * progress
                 ).coerceIn(-MAX_DISPLAYED_CENTS, MAX_DISPLAYED_CENTS)
                 val ghostAngle = Math.toRadians(
                     NEEDLE_NEUTRAL_ANGLE_DEGREES +
@@ -99,8 +105,10 @@ internal fun TunerGauge(
                     y = centerY + sin(ghostAngle).toFloat() *
                         (radius - NEEDLE_LENGTH_OFFSET_DP.dp.toPx())
                 )
+                val distanceFade = (-(TRAIL_DISTANCE_FADE_RATE * progress)).toDouble()
+                    .let { kotlin.math.exp(it).toFloat() }
                 val ghostAlpha = movementTrailAlpha.value *
-                    (1f - progress) * TRAIL_GHOST_OPACITY
+                    TRAIL_NEAR_NEEDLE_OPACITY * distanceFade
 
                 drawLine(
                     color = needleColor.copy(alpha = ghostAlpha),
@@ -177,8 +185,9 @@ private const val TICK_STROKE_WIDTH_DP = 2
 private const val NEEDLE_LENGTH_OFFSET_DP = 25
 private const val NEEDLE_STROKE_WIDTH_DP = 3
 private const val PIVOT_RADIUS_DP = 7
-private const val TRAIL_GHOST_COUNT = 4
-private const val TRAIL_GHOST_OPACITY = 0.30f
+private const val TRAIL_GHOST_COUNT = 8
+private const val TRAIL_NEAR_NEEDLE_OPACITY = 0.14f
+private const val TRAIL_DISTANCE_FADE_RATE = 5.0f
 private const val TRAIL_SHADOW_EXTRA_WIDTH_DP = 2
 private const val MAX_TRAIL_ALPHA = 0.9f
-private const val TRAIL_FADE_DURATION_MILLIS = 2_600
+private const val TRAIL_FADE_DURATION_MILLIS = 1_900
