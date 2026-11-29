@@ -51,10 +51,19 @@ class MicrophonePitchSource {
 
             recorder.startRecording()
             recordingStarted = true
+            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("Microphone did not enter recording state.")
+            }
 
             while (currentCoroutineContext().isActive) {
                 val samplesRead = recorder.read(sampleBuffer, 0, FRAME_SIZE)
-                if (samplesRead != FRAME_SIZE) continue
+                when {
+                    samplesRead == FRAME_SIZE -> Unit
+                    samplesRead >= 0 -> continue
+                    samplesRead == AudioRecord.ERROR_DEAD_OBJECT ->
+                        throw IllegalStateException("Microphone connection was interrupted.")
+                    else -> throw IllegalStateException("Microphone read failed (code $samplesRead).")
+                }
 
                 val samples = DoubleArray(FRAME_SIZE) {
                     sampleBuffer[it] / PCM_SCALE
@@ -88,8 +97,8 @@ class MicrophonePitchSource {
             throw cancelled
         } catch (_: SecurityException) {
             notifyError(onError, "Microphone permission is required.")
-        } catch (_: Exception) {
-            notifyError(onError, "Audio capture stopped.")
+        } catch (failure: Exception) {
+            notifyError(onError, failure.message ?: "Audio capture stopped.")
         } finally {
             recorder?.let { audioRecord ->
                 if (recordingStarted) {
