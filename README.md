@@ -30,6 +30,12 @@ The app does not request internet access. Microphone samples are analyzed in mem
 - D tuning: A4, D4, F#4, B4
 - Baritone: D3, G3, B3, E4
 
+## Code structure
+
+- `data/` contains tuning presets and pitch-reading models.
+- `audio/` contains microphone capture, pitch detection, and signal stabilization.
+- `ui/` contains the Compose screen, tuning controls, colors, and animated gauge.
+
 ## License
 
 This project is licensed under the **GNU General Public License v2.0 or (at your option) any later version** (GPL-2.0-or-later). See [LICENSE](LICENSE) for the full license text.
