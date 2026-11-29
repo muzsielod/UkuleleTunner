@@ -74,7 +74,7 @@ private fun UkeTunerScreen() {
         error = null
         scope.launch(Dispatchers.IO) {
             val rate = 44100
-            val frame = 8192
+            val frame = 4096
             val minSize = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (minSize <= 0) { error = "Audio input is unavailable."; running = false; return@launch }
             val recorder = try {
@@ -86,14 +86,62 @@ private fun UkeTunerScreen() {
                 recorder.release(); error = "Could not start microphone."; running = false; return@launch
             }
             val buffer = ShortArray(frame)
+            var stableHz: Double? = null
+            var pendingHz: Double? = null
+            var pendingCount = 0
+            var lastValidAt = 0L
             try {
                 recorder.startRecording()
                 while (isActive && running) {
                     if (recorder.read(buffer, 0, frame) == frame) {
                         val samples = DoubleArray(frame) { buffer[it] / 32768.0 }
                         val rms = sqrt(samples.sumOf { it * it } / frame)
-                        val hz = if (rms > 0.015) Pitch.detect(samples, rate.toDouble()) else null
-                        reading = hz?.let { val n = Pitch.note(it); Reading(it, n.first, n.second, rms) }
+                        var hz = if (rms > 0.012) Pitch.detect(samples, rate.toDouble()) else null
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (hz != null) {
+                            val previous = stableHz
+                            if (previous == null) {
+                                stableHz = hz
+                                pendingHz = null
+                                pendingCount = 0
+                            } else {
+                                // Ignore octave/harmonic flips from the same vibrating string.
+                                val octaveDelta = 1200.0 * ln(hz / previous) / ln(2.0)
+                                if (octaveDelta in 1080.0..1320.0) hz /= 2.0
+                                else if (octaveDelta in -1320.0..-1080.0) hz *= 2.0
+                                val delta = 1200.0 * ln(hz / previous) / ln(2.0)
+                                if (abs(delta) <= 90.0) {
+                                    // Smooth in log-frequency space so the needle moves naturally in cents.
+                                    stableHz = exp(ln(previous) * 0.72 + ln(hz) * 0.28)
+                                    pendingHz = null
+                                    pendingCount = 0
+                                } else {
+                                    // A different string must be detected consistently before switching.
+                                    if (pendingHz != null && abs(1200.0 * ln(hz / pendingHz!!) / ln(2.0)) < 45.0) {
+                                        pendingCount++
+                                    } else {
+                                        pendingHz = hz
+                                        pendingCount = 1
+                                    }
+                                    if (pendingCount >= 3) {
+                                        stableHz = pendingHz
+                                        pendingHz = null
+                                        pendingCount = 0
+                                    }
+                                }
+                            }
+                            lastValidAt = now
+                        }
+                        if (stableHz != null && now - lastValidAt < 500L) {
+                            val value = stableHz!!
+                            val note = Pitch.note(value)
+                            reading = Reading(value, note.first, note.second, rms)
+                        } else {
+                            reading = null
+                            stableHz = null
+                            pendingHz = null
+                            pendingCount = 0
+                        }
                     }
                 }
             } catch (_: SecurityException) { error = "Microphone permission is required." }
@@ -187,10 +235,11 @@ private fun Gauge(cents: Double?, inTune: Boolean) {
         val radius = minOf(size.width * 0.43f, size.height * 0.88f)
         val cx = size.width / 2f
         val cy = size.height * 0.92f
-        drawArc(Color(0xFF26334D), 180f, 180f, false, androidx.compose.ui.geometry.Offset(cx-radius, cy-radius),
+        // Upper semicircle: left through top to right.
+        drawArc(Color(0xFF26334D), 180f, -180f, false, androidx.compose.ui.geometry.Offset(cx-radius, cy-radius),
             androidx.compose.ui.geometry.Size(radius*2, radius*2), style = Stroke(12.dp.toPx(), cap = StrokeCap.Round))
         for (tick in -4..4) {
-            val a = Math.toRadians((180 + tick * 22.5).toDouble())
+            val a = Math.toRadians((270 + tick * 22.5).toDouble())
             val inner = radius - 18.dp.toPx()
             val outer = radius - 7.dp.toPx()
             drawLine(if (tick == 0) mint else muted, androidx.compose.ui.geometry.Offset(cx+cos(a).toFloat()*inner, cy+sin(a).toFloat()*inner),
