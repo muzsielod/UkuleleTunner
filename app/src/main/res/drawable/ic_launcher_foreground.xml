@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Ukulele neck and head -->
+    <path android:fillColor="#F4C982" android:pathData="M49,12 L59,12 L59,62 L49,62 Z"/>
+    <path android:fillColor="#D69B50" android:pathData="M47,9 Q54,5 61,9 L61,20 L47,20 Z"/>
+    <path android:fillColor="#FFF1D1" android:pathData="M51,13 L52,13 L52,60 L51,60 Z M56,13 L57,13 L57,60 L56,60 Z"/>
+    <!-- Body -->
+    <path android:fillColor="#D99A4E" android:pathData="M54,49 C43,49 34,58 34,70 C34,84 43,94 54,94 C65,94 74,84 74,70 C74,58 65,49 54,49 Z"/>
+    <path android:fillColor="#F2C477" android:pathData="M54,54 C45,54 39,61 39,71 C39,81 45,89 54,89 C63,89 69,81 69,71 C69,61 63,54 54,54 Z"/>
+    <path android:fillColor="#17243A" android:pathData="M54,65 m-5,0 a5,5 0,1 0,10 0 a5,5 0,1 0,-10 0"/>
+    <path android:fillColor="#FFF1D1" android:pathData="M53,18 L55,18 L55,86 L53,86 Z"/>
+    <!-- Tuner arc -->
+    <path android:fillColor="#00000000" android:strokeColor="#63E6BE" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M19,42 C22,24 37,15 54,15 C71,15 86,24 89,42"/>
+    <path android:fillColor="#63E6BE" android:pathData="M51,13 L57,13 L54,24 Z"/>
+</vector>
