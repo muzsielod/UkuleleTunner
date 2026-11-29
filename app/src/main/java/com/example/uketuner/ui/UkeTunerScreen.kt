@@ -5,10 +5,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -192,7 +189,6 @@ fun UkeTunerScreen() {
                 )
 
                 TuningGuidance(
-                    reading = pitchReading,
                     detectedString = detectedString,
                     centsDeviation = centsDeviation,
                     chromaticMode = isChromaticMode
@@ -208,8 +204,6 @@ fun UkeTunerScreen() {
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-
-                Spacer(Modifier.weight(1f))
 
                 TuningButton(
                     isListening = isListening,
@@ -298,7 +292,6 @@ private fun PitchReadout(
 
 @Composable
 private fun TuningGuidance(
-    reading: PitchReading?,
     detectedString: StringTarget?,
     centsDeviation: Double?,
     chromaticMode: Boolean
