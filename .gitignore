@@ -1,0 +1,17 @@
+# Local Android SDK configuration
+/local.properties
+
+# Gradle and IDE state
+/.gradle/
+/build/
+/app/build/
+/.idea/
+*.iml
+
+# Signing material — never commit private keys or credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+signing.properties
