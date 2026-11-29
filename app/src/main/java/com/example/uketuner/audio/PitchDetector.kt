@@ -13,7 +13,7 @@ data class NoteDescription(
 )
 
 object PitchDetector {
-    private const val MIN_FREQUENCY_HZ = 75.0
+    private const val MIN_FREQUENCY_HZ = 70.0
     private const val MAX_FREQUENCY_HZ = 700.0
     private const val MIN_CONFIDENCE = 0.84
     private const val MIN_SIGNAL_ENERGY = 0.00002
