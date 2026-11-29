@@ -29,3 +29,8 @@ The app does not request internet access. Microphone samples are analyzed in mem
 - Low-G: G3 196.00 Hz, C4, E4, A4
 - D tuning: A4, D4, F#4, B4
 - Baritone: D3, G3, B3, E4
+
+## License
+
+This project is licensed under the **GNU General Public License v2.0 or (at your option) any later version** (GPL-2.0-or-later). See [LICENSE](LICENSE) for the full license text.
+
