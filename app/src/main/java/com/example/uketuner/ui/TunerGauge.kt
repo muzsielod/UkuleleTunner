@@ -21,8 +21,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.sin
 
 @Composable
@@ -105,8 +105,7 @@ internal fun TunerGauge(
                     y = centerY + sin(ghostAngle).toFloat() *
                         (radius - NEEDLE_LENGTH_OFFSET_DP.dp.toPx())
                 )
-                val distanceFade = (-(TRAIL_DISTANCE_FADE_RATE * progress)).toDouble()
-                    .let { kotlin.math.exp(it).toFloat() }
+                val distanceFade = exp(-TRAIL_DISTANCE_FADE_RATE * progress)
                 val ghostAlpha = movementTrailAlpha.value *
                     TRAIL_NEAR_NEEDLE_OPACITY * distanceFade
 
