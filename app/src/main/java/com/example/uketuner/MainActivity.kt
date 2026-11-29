@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 package com.example.uketuner
 
 import android.Manifest
@@ -10,7 +11,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -160,7 +164,7 @@ private fun UkeTunerScreen() {
     }
     MaterialTheme(colorScheme = darkColorScheme(background = bg, surface = panel, primary = mint)) {
         Surface(Modifier.fillMaxSize(), color = bg) {
-            Column(Modifier.fillMaxSize().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("UKE TUNER", color = mint, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 Text("Automatic string detection • clear tuning guidance", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -214,7 +218,7 @@ private fun UkeTunerScreen() {
                     Spacer(Modifier.height(6.dp))
                     Text("The tuner identifies the closest string in the selected tuning.", color = muted, fontSize = 11.sp)
                 } else Text("Chromatic mode detects any note from approximately D2 to F5.", color = muted, fontSize = 12.sp)
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(14.dp))
                 error?.let { Text(it, color = amber, fontSize = 12.sp); Spacer(Modifier.height(8.dp)) }
                 Button(onClick = { if (running) running = false else start() }, modifier = Modifier.fillMaxWidth().height(54.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if (running) Color(0xFF29354B) else mint, contentColor = if (running) Color.White else bg),
@@ -231,6 +235,18 @@ private fun UkeTunerScreen() {
 @Composable
 private fun Gauge(cents: Double?, inTune: Boolean) {
     val needleColor = if (inTune) mint else amber
+    val movementGlow = remember { Animatable(0f) }
+    var previousCents by remember { mutableStateOf<Double?>(null) }
+
+    LaunchedEffect(cents) {
+        val previous = previousCents
+        if (cents != null && previous != null && abs(cents - previous) > 0.8) {
+            movementGlow.snapTo(0.38f)
+            movementGlow.animateTo(0f, animationSpec = tween(durationMillis = 2600))
+        }
+        previousCents = cents
+    }
+
     Canvas(Modifier.fillMaxWidth().height(150.dp)) {
         val radius = minOf(size.width * 0.43f, size.height * 0.88f)
         val cx = size.width / 2f
@@ -244,6 +260,19 @@ private fun Gauge(cents: Double?, inTune: Boolean) {
             val outer = radius - 7.dp.toPx()
             drawLine(if (tick == 0) mint else muted, androidx.compose.ui.geometry.Offset(cx+cos(a).toFloat()*inner, cy+sin(a).toFloat()*inner),
                 androidx.compose.ui.geometry.Offset(cx+cos(a).toFloat()*outer, cy+sin(a).toFloat()*outer), 2.dp.toPx(), cap = StrokeCap.Round)
+        }
+        // A soft halo briefly appears at the pivot while the needle is moving.
+        if (movementGlow.value > 0f) {
+            val haloRadius = 28.dp.toPx()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(needleColor.copy(alpha = movementGlow.value), needleColor.copy(alpha = 0f)),
+                    center = androidx.compose.ui.geometry.Offset(cx, cy),
+                    radius = haloRadius
+                ),
+                radius = haloRadius,
+                center = androidx.compose.ui.geometry.Offset(cx, cy)
+            )
         }
         val bounded = (cents ?: 0.0).coerceIn(-35.0, 35.0)
         val a = Math.toRadians(270.0 + bounded * (90.0 / 35.0))
