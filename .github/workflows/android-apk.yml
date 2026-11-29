@@ -1,8 +1,8 @@
-name: Build Android APK
+name: Build and test Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Unit tests and debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -38,10 +38,13 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
+      - name: Run unit tests
+        run: gradle --no-daemon testDebugUnitTest
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload debug APK for testing
         uses: actions/upload-artifact@v4
         with:
           name: UkeTuner-debug-apk

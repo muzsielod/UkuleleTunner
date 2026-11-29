@@ -30,11 +30,32 @@ The app does not request internet access. Microphone samples are analyzed in mem
 - D tuning: A4, D4, F#4, B4
 - Baritone: D3, G3, B3, E4
 
+## Release preparation
+
+The public Android application ID is `io.github.muzsielod.uketuner`. The Kotlin/manifest namespace remains `com.example.uketuner`; these identifiers serve different purposes and can legitimately differ.
+
+A release APK must be signed with a private key. Do not commit the keystore or passwords to this repository. Configure these environment variables before running `gradle assembleRelease`:
+
+- `UKE_RELEASE_STORE_FILE`: path to your private keystore file
+- `UKE_RELEASE_STORE_PASSWORD`: keystore password
+- `UKE_RELEASE_KEY_ALIAS`: signing key alias
+- `UKE_RELEASE_KEY_PASSWORD`: signing key password
+
+If these values are absent, Gradle can compile the release variant but the resulting APK is **unsigned and not distributable**. Keep secure backups of the keystore and credentials. The signing key is needed to sign future updates with the same app identity.
+
+The repository CI runs unit tests and builds a debug APK. It does not publish releases or create public GitHub Releases.
+
 ## Code structure
 
 - `data/` contains tuning presets and pitch-reading models.
 - `audio/` contains microphone capture, pitch detection, and signal stabilization.
 - `ui/` contains the Compose screen, tuning controls, colors, and animated gauge.
+
+## Privacy policy
+
+UkeTuner requests microphone access solely to analyze the sound of an instrument and estimate its pitch. Audio is processed locally in memory. The app does not record audio files, transmit microphone samples, request internet access, or use advertising or analytics SDKs. Microphone access is needed only when the user starts tuning; users can revoke it through Android settings. If microphone access is denied, live tuning is unavailable.
+
+This description reflects the current implementation and must be reviewed if network, analytics, crash-reporting, or recording functionality is added.
 
 ## License
 

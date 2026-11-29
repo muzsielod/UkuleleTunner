@@ -191,7 +191,8 @@ fun UkeTunerScreen() {
                 TuningGuidance(
                     detectedString = detectedString,
                     centsDeviation = centsDeviation,
-                    chromaticMode = isChromaticMode
+                    chromaticMode = isChromaticMode,
+                    preset = selectedPreset
                 )
 
                 Spacer(Modifier.height(14.dp))
@@ -294,13 +295,14 @@ private fun PitchReadout(
 private fun TuningGuidance(
     detectedString: StringTarget?,
     centsDeviation: Double?,
-    chromaticMode: Boolean
+    chromaticMode: Boolean,
+    preset: TuningPreset
 ) {
     Spacer(Modifier.height(18.dp))
 
     if (!chromaticMode) {
         Text(
-            text = "AUTO-DETECTING: A • E • C • G",
+            text = "AUTO-DETECTING: " + preset.strings.joinToString(" • ") { it.label },
             color = TunerPalette.muted,
             fontSize = 11.sp,
             letterSpacing = 1.2.sp
