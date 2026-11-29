@@ -61,7 +61,6 @@ private fun UkeTunerScreen() {
     var permission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permission = it }
     var presetIndex by remember { mutableIntStateOf(0) }
-    var stringIndex by remember { mutableIntStateOf(0) }
     var chromatic by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf<Reading?>(null) }
@@ -93,7 +92,7 @@ private fun UkeTunerScreen() {
                     if (recorder.read(buffer, 0, frame) == frame) {
                         val samples = DoubleArray(frame) { buffer[it] / 32768.0 }
                         val rms = sqrt(samples.sumOf { it * it } / frame)
-                        val hz = if (rms > 0.008) Pitch.detect(samples, rate.toDouble()) else null
+                        val hz = if (rms > 0.015) Pitch.detect(samples, rate.toDouble()) else null
                         reading = hz?.let { val n = Pitch.note(it); Reading(it, n.first, n.second, rms) }
                     }
                 }
@@ -103,21 +102,25 @@ private fun UkeTunerScreen() {
         }
     }
 
-    val target = if (chromatic) null else presets[presetIndex].strings[stringIndex]
+    val detectedString = reading?.let { r ->
+        if (chromatic) null else presets[presetIndex].strings.minByOrNull {
+            abs(1200.0 * ln(r.hz / it.hz) / ln(2.0))
+        }
+    }
     val cents = reading?.let { r ->
-        if (target == null) r.noteCents else 1200.0 * ln(r.hz / target.hz) / ln(2.0)
+        if (detectedString == null) r.noteCents else 1200.0 * ln(r.hz / detectedString.hz) / ln(2.0)
     }
     MaterialTheme(colorScheme = darkColorScheme(background = bg, surface = panel, primary = mint)) {
         Surface(Modifier.fillMaxSize(), color = bg) {
             Column(Modifier.fillMaxSize().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("UKE TUNER", color = mint, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                Text("Tune by ear. Play in tune.", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 20.dp))
+                Text("Automatic string detection • clear tuning guidance", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     presets.forEachIndexed { i, p ->
                         val active = i == presetIndex && !chromatic
                         Box(Modifier.weight(1f).background(if (active) mint.copy(alpha=.15f) else panel, RoundedCornerShape(10.dp))
                             .border(1.dp, if (active) mint else panel, RoundedCornerShape(10.dp))
-                            .clickable { presetIndex = i; stringIndex = 0; chromatic = false }.padding(vertical = 11.dp),
+                            .clickable { presetIndex = i; chromatic = false }.padding(vertical = 11.dp),
                             contentAlignment = Alignment.Center) {
                             Text(p.name, color = if (active) mint else muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -135,34 +138,34 @@ private fun UkeTunerScreen() {
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(if (chromatic) "CHROMATIC MODE" else "${presets[presetIndex].name.uppercase()} TUNING", color = muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
-                Gauge(cents, cents != null && abs(cents) <= 5.0)
-                Text(reading?.note ?: "—", color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Bold)
-                Text(reading?.let { "%.2f Hz".format(it.hz) } ?: "Play a single string", color = muted, fontSize = 15.sp)
+                Gauge(cents, cents != null && abs(cents) <= 3.0)
+                Text(detectedString?.label ?: reading?.note ?: "—", color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Bold)
+                Text(if (detectedString != null) "Detected string ${detectedString.label} • target ${detectedString.note}" else reading?.let { "${it.note} • %.2f Hz".format(it.hz) } ?: "Pluck one string at a time", color = muted, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 Text(when {
                     cents == null -> "LISTENING FOR A NOTE"
-                    abs(cents) <= 5.0 -> "IN TUNE"
-                    cents < 0 -> "TOO LOW  •  TUNE UP"
-                    else -> "TOO HIGH  •  TUNE DOWN"
+                    abs(cents) <= 3.0 -> "IN TUNE"
+                    cents < 0 -> "TOO LOW  •  TIGHTEN STRING ↑"
+                    else -> "TOO HIGH  •  LOOSEN STRING ↓"
                 }, color = when { cents == null -> muted; abs(cents) <= 5.0 -> mint; else -> amber }, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
                 Spacer(Modifier.height(18.dp))
                 if (!chromatic) {
-                    Text("SELECT A STRING", color = muted, fontSize = 11.sp, letterSpacing = 1.4.sp)
+                    Text("AUTO-DETECTING: A • E • C • G", color = muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        presets[presetIndex].strings.forEachIndexed { i, s ->
-                            val active = stringIndex == i
-                            Column(Modifier.weight(1f).background(if (active) mint.copy(alpha=.14f) else panel, RoundedCornerShape(12.dp))
-                                .border(1.dp, if (active) mint else panel, RoundedCornerShape(12.dp))
-                                .clickable { stringIndex = i }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(s.label, color = if (active) mint else Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                Text(s.note, color = muted, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Target ${target!!.note} • %.2f Hz".format(target.hz), color = muted, fontSize = 12.sp)
-                } else Text("Recognizes any note from approximately D2 to F5.", color = muted, fontSize = 12.sp)
+                    Text(
+                        when {
+                            detectedString == null -> "Pluck any one string — no selection needed"
+                            cents != null && abs(cents) <= 3.0 -> "✓ ${detectedString.label} string is in tune"
+                            cents != null && cents < 0 -> "Tighten the ${detectedString.label} string"
+                            else -> "Loosen the ${detectedString.label} string"
+                        },
+                        color = if (cents != null && abs(cents) <= 3.0) mint else Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text("The tuner identifies the closest string in the selected tuning.", color = muted, fontSize = 11.sp)
+                } else Text("Chromatic mode detects any note from approximately D2 to F5.", color = muted, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 error?.let { Text(it, color = amber, fontSize = 12.sp); Spacer(Modifier.height(8.dp)) }
                 Button(onClick = { if (running) running = false else start() }, modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -180,10 +183,10 @@ private fun UkeTunerScreen() {
 @Composable
 private fun Gauge(cents: Double?, inTune: Boolean) {
     val needleColor = if (inTune) mint else amber
-    Canvas(Modifier.fillMaxWidth().height(140.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+        val radius = minOf(size.width * 0.43f, size.height * 0.88f)
         val cx = size.width / 2f
-        val cy = size.height * .93f
-        val radius = size.height * .78f
+        val cy = size.height * 0.92f
         drawArc(Color(0xFF26334D), 180f, 180f, false, androidx.compose.ui.geometry.Offset(cx-radius, cy-radius),
             androidx.compose.ui.geometry.Size(radius*2, radius*2), style = Stroke(12.dp.toPx(), cap = StrokeCap.Round))
         for (tick in -4..4) {
@@ -193,8 +196,8 @@ private fun Gauge(cents: Double?, inTune: Boolean) {
             drawLine(if (tick == 0) mint else muted, androidx.compose.ui.geometry.Offset(cx+cos(a).toFloat()*inner, cy+sin(a).toFloat()*inner),
                 androidx.compose.ui.geometry.Offset(cx+cos(a).toFloat()*outer, cy+sin(a).toFloat()*outer), 2.dp.toPx(), cap = StrokeCap.Round)
         }
-        val bounded = (cents ?: 0.0).coerceIn(-50.0, 50.0)
-        val a = Math.toRadians(270.0 + bounded * 1.8)
+        val bounded = (cents ?: 0.0).coerceIn(-35.0, 35.0)
+        val a = Math.toRadians(270.0 + bounded * (90.0 / 35.0))
         val end = androidx.compose.ui.geometry.Offset(cx+cos(a).toFloat()*(radius-25.dp.toPx()), cy+sin(a).toFloat()*(radius-25.dp.toPx()))
         drawLine(needleColor, androidx.compose.ui.geometry.Offset(cx,cy), end, 3.dp.toPx(), cap = StrokeCap.Round)
         drawCircle(needleColor, 7.dp.toPx(), androidx.compose.ui.geometry.Offset(cx,cy))
@@ -215,7 +218,7 @@ private object Pitch {
             for (i in 0 until n-lag) { val a=x[i]; val b=x[i+lag]; sum+=a*b; aa+=a*a; bb+=b*b }
             corr[lag] = if (aa > 0 && bb > 0) sum / sqrt(aa*bb) else 0.0
         }
-        var bestLag = -1; var best = 0.72
+        var bestLag = -1; var best = 0.84
         for (lag in minLag..maxLag) if (corr[lag] > best && corr[lag] >= corr[lag-1] && (lag == maxLag || corr[lag] >= corr[lag+1])) {
             best = corr[lag]; bestLag = lag
         }
