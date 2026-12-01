@@ -61,3 +61,12 @@ This description reflects the current implementation and must be reviewed if net
 
 This project is licensed under the **GNU General Public License v2.0 or (at your option) any later version** (GPL-2.0-or-later). See [LICENSE](LICENSE) for the full license text.
 
+## Disclaimer
+
+**Development status and validation.** UkeTuner is an in-development tuner utility. Pitch estimates depend on microphone quality, device audio processing, background noise, room acoustics, string condition, instrument construction, and the plucked note. Results may fluctuate or be inaccurate, particularly with harmonics, multiple simultaneous sounds, or instruments outside the app's intended tuning range.
+
+**Tuning and equipment safety.** Treat the displayed pitch and cents deviation as guidance, not a precision calibration. Tune gradually, verify important results with your ear or an independent tuner, and do not overtighten strings or exceed the instrument's safe tuning range. The app is not a substitute for instrument inspection, professional setup, or calibration.
+
+**No warranty or liability.** This software is provided “AS IS”, without warranties or guarantees of any kind. To the fullest extent permitted by applicable law, the author and contributors disclaim responsibility and liability for loss or damage arising from installation, use, inaccurate readings, failure, or inability to operate, including damage to instruments, strings, microphones, phones, audio files, data, or other products. Nothing in this notice excludes liability that cannot lawfully be excluded.
+
+**Reuse and licensing.** This repository's existing `LICENSE` remains in force. Reuse, modification, and redistribution must comply with it and all applicable third-party licenses and notices. Preserve required copyright and attribution notices; public availability does not waive license obligations.
