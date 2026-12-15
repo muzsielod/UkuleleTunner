@@ -5,17 +5,31 @@ import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 data class NoteDescription(
     val name: String,
     val centsFromNote: Double
 )
 
+data class PitchEstimate(
+    val frequencyHz: Double,
+    /** Periodicity confidence in the range 0..1. */
+    val confidence: Double
+)
+
+/**
+ * YIN fundamental-frequency detector.
+ *
+ * The cumulative-mean-normalized difference function is less likely than a
+ * first-peak autocorrelation picker to lock onto a strong upper harmonic.
+ * Frames with weak periodicity are rejected instead of being displayed as
+ * plausible notes.
+ */
 object PitchDetector {
     private const val MIN_FREQUENCY_HZ = 70.0
     private const val MAX_FREQUENCY_HZ = 700.0
-    private const val MIN_CONFIDENCE = 0.84
+    private const val YIN_THRESHOLD = 0.15
+    private const val MIN_CONFIDENCE = 0.82
     private const val MIN_SIGNAL_ENERGY = 0.00002
 
     private val noteNames = arrayOf(
@@ -23,32 +37,55 @@ object PitchDetector {
         "F♯", "G", "G♯", "A", "A♯", "B"
     )
 
-    fun estimateFrequencyHz(samples: DoubleArray, sampleRateHz: Double): Double? {
-        if (samples.size < 3 || sampleRateHz <= 0.0) return null
+    fun estimatePitch(samples: DoubleArray, sampleRateHz: Double): PitchEstimate? {
+        if (samples.size < 32 || !sampleRateHz.isFinite() || sampleRateHz <= 0.0) {
+            return null
+        }
 
         val centeredSamples = centerAroundMean(samples)
         val signalEnergy = centeredSamples.sumOf { it * it } / centeredSamples.size
         if (signalEnergy < MIN_SIGNAL_ENERGY) return null
 
-        val minimumLag = (sampleRateHz / MAX_FREQUENCY_HZ).toInt()
+        val minimumLag = (sampleRateHz / MAX_FREQUENCY_HZ)
+            .toInt()
+            .coerceAtLeast(2)
         val maximumLag = (sampleRateHz / MIN_FREQUENCY_HZ)
             .toInt()
             .coerceAtMost(centeredSamples.size / 2)
 
         if (maximumLag <= minimumLag) return null
 
-        val correlations = calculateNormalizedCorrelations(
-            samples = centeredSamples,
-            minimumLag = minimumLag,
-            maximumLag = maximumLag
-        )
+        val difference = calculateDifferenceFunction(centeredSamples, maximumLag)
+        val normalizedDifference = cumulativeMeanNormalize(difference, maximumLag)
 
-        val bestLag = findBestPeak(correlations, minimumLag, maximumLag) ?: return null
-        val refinedLag = refinePeak(correlations, bestLag, maximumLag)
+        val bestLag = findFirstReliablePeriod(
+            normalizedDifference,
+            minimumLag,
+            maximumLag
+        ) ?: return null
+
+        val confidence = (1.0 - normalizedDifference[bestLag]).coerceIn(0.0, 1.0)
+        if (confidence < MIN_CONFIDENCE) return null
+
+        val refinedLag = refineMinimum(normalizedDifference, bestLag, maximumLag)
+        if (refinedLag <= 0.0) return null
+
         val frequencyHz = sampleRateHz / refinedLag
+        if (!frequencyHz.isFinite() || frequencyHz !in MIN_FREQUENCY_HZ..MAX_FREQUENCY_HZ) {
+            return null
+        }
 
-        return frequencyHz.takeIf { it in MIN_FREQUENCY_HZ..MAX_FREQUENCY_HZ }
+        return PitchEstimate(
+            frequencyHz = frequencyHz,
+            confidence = confidence
+        )
     }
+
+    /**
+     * Compatibility helper for callers that only need the estimated frequency.
+     */
+    fun estimateFrequencyHz(samples: DoubleArray, sampleRateHz: Double): Double? =
+        estimatePitch(samples, sampleRateHz)?.frequencyHz
 
     fun describeNote(frequencyHz: Double): NoteDescription {
         require(frequencyHz > 0.0 && frequencyHz.isFinite()) {
@@ -73,63 +110,90 @@ object PitchDetector {
         return DoubleArray(samples.size) { index -> samples[index] - mean }
     }
 
-    private fun calculateNormalizedCorrelations(
+    private fun calculateDifferenceFunction(
         samples: DoubleArray,
-        minimumLag: Int,
         maximumLag: Int
     ): DoubleArray {
-        val correlations = DoubleArray(maximumLag + 1)
+        val difference = DoubleArray(maximumLag + 1)
 
-        for (lag in minimumLag..maximumLag) {
-            var crossProduct = 0.0
-            var firstEnergy = 0.0
-            var secondEnergy = 0.0
-
-            for (index in 0 until samples.size - lag) {
-                val first = samples[index]
-                val second = samples[index + lag]
-                crossProduct += first * second
-                firstEnergy += first * first
-                secondEnergy += second * second
+        for (lag in 1..maximumLag) {
+            var sum = 0.0
+            val limit = samples.size - lag
+            for (index in 0 until limit) {
+                val delta = samples[index] - samples[index + lag]
+                sum += delta * delta
             }
+            difference[lag] = sum
+        }
 
-            correlations[lag] = if (firstEnergy > 0.0 && secondEnergy > 0.0) {
-                crossProduct / sqrt(firstEnergy * secondEnergy)
+        return difference
+    }
+
+    private fun cumulativeMeanNormalize(
+        difference: DoubleArray,
+        maximumLag: Int
+    ): DoubleArray {
+        val normalized = DoubleArray(maximumLag + 1) { 1.0 }
+        var runningDifference = 0.0
+
+        for (lag in 1..maximumLag) {
+            runningDifference += difference[lag]
+            normalized[lag] = if (runningDifference > 0.0) {
+                difference[lag] * lag / runningDifference
             } else {
-                0.0
+                1.0
             }
         }
 
-        return correlations
+        return normalized
     }
 
-    private fun findBestPeak(
-        correlations: DoubleArray,
+    private fun findFirstReliablePeriod(
+        normalizedDifference: DoubleArray,
         minimumLag: Int,
         maximumLag: Int
     ): Int? {
-        for (lag in minimumLag..maximumLag) {
-            val isLocalPeak = correlations[lag] >= correlations[lag - 1] &&
-                (lag == maximumLag || correlations[lag] >= correlations[lag + 1])
+        var lag = minimumLag
 
-            // Prefer the first confident periodic peak. Later multiples of the
-            // same period can also correlate strongly and would report a subharmonic.
-            if (isLocalPeak && correlations[lag] > MIN_CONFIDENCE) {
+        // Choose the first credible trough, then follow it to its local minimum.
+        // This favours the true period over later integer multiples of the period.
+        while (lag < maximumLag) {
+            if (normalizedDifference[lag] < YIN_THRESHOLD) {
+                while (
+                    lag < maximumLag &&
+                    normalizedDifference[lag + 1] < normalizedDifference[lag]
+                ) {
+                    lag++
+                }
                 return lag
+            }
+            lag++
+        }
+
+        // Some real plucked notes do not cross the stricter threshold. Accept the
+        // best trough only when its resulting periodicity confidence is still high.
+        var bestLag = minimumLag
+        for (candidate in minimumLag + 1..maximumLag) {
+            if (normalizedDifference[candidate] < normalizedDifference[bestLag]) {
+                bestLag = candidate
             }
         }
 
-        return null
+        return bestLag.takeIf {
+            1.0 - normalizedDifference[it] >= MIN_CONFIDENCE
+        }
     }
 
-    private fun refinePeak(
-        correlations: DoubleArray,
-        peakLag: Int,
+    private fun refineMinimum(
+        normalizedDifference: DoubleArray,
+        lag: Int,
         maximumLag: Int
     ): Double {
-        val left = correlations[peakLag - 1]
-        val center = correlations[peakLag]
-        val right = correlations[minOf(peakLag + 1, maximumLag)]
+        if (lag <= 1 || lag >= maximumLag) return lag.toDouble()
+
+        val left = normalizedDifference[lag - 1]
+        val center = normalizedDifference[lag]
+        val right = normalizedDifference[lag + 1]
         val denominator = left - 2.0 * center + right
 
         val offset = if (abs(denominator) > 1e-12) {
@@ -138,7 +202,7 @@ object PitchDetector {
             0.0
         }
 
-        return peakLag + offset.coerceIn(-0.5, 0.5)
+        return lag + offset.coerceIn(-0.5, 0.5)
     }
 
     private fun centsBetweenFrequencies(
