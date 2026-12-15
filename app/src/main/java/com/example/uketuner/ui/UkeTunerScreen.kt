@@ -129,6 +129,7 @@ fun UkeTunerScreen() {
             } finally {
                 if (recordingSession == activeSession) {
                     isListening = false
+                    pitchReading = null
                     inputLevel = 0.0
                     recordingJob = null
                 }
@@ -210,7 +211,7 @@ fun UkeTunerScreen() {
                     reading = pitchReading,
                     detectedString = detectedString,
                     centsDeviation = centsDeviation,
-                    chromaticMode = isChromaticMode
+                    isListening = isListening
                 )
 
                 TuningGuidance(
@@ -283,7 +284,7 @@ private fun PitchReadout(
     reading: PitchReading?,
     detectedString: StringTarget?,
     centsDeviation: Double?,
-    chromaticMode: Boolean
+    isListening: Boolean
 ) {
     Text(
         text = detectedString?.note ?: reading?.noteName ?: "—",
@@ -309,7 +310,8 @@ private fun PitchReadout(
 
     Text(
         text = when {
-            centsDeviation == null -> "LISTENING FOR A NOTE"
+            centsDeviation == null && isListening -> "LISTENING FOR A NOTE"
+            centsDeviation == null -> "PRESS START TO TUNE"
             abs(centsDeviation) <= IN_TUNE_TOLERANCE_CENTS -> "IN TUNE"
             centsDeviation < 0.0 -> "TOO LOW  •  TIGHTEN STRING ↑"
             else -> "TOO HIGH  •  LOOSEN STRING ↓"
