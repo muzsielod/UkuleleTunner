@@ -20,7 +20,8 @@ import kotlin.math.sqrt
 class MicrophonePitchSource {
     suspend fun listen(
         onReading: (PitchReading?) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onSignalLevel: (Double) -> Unit = {}
     ) = withContext(Dispatchers.IO) {
         var recorder: AudioRecord? = null
         var recordingStarted = false
@@ -69,25 +70,34 @@ class MicrophonePitchSource {
                     sampleBuffer[it] / PCM_SCALE
                 }
                 val rmsLevel = sqrt(samples.sumOf { it * it } / FRAME_SIZE)
-                val detectedFrequencyHz = if (rmsLevel > MIN_RMS_LEVEL) {
-                    PitchDetector.estimateFrequencyHz(samples, SAMPLE_RATE_HZ.toDouble())
+                notifySignalLevel(onSignalLevel, rmsLevel)
+
+                // The absolute gate rejects very quiet input; YIN's periodicity
+                // confidence gate rejects louder broadband noise and ambiguous sound.
+                val estimate = if (rmsLevel >= MIN_RMS_LEVEL) {
+                    PitchDetector.estimatePitch(samples, SAMPLE_RATE_HZ.toDouble())
                 } else {
                     null
                 }
 
                 val now = SystemClock.elapsedRealtime()
-                if (detectedFrequencyHz != null) {
-                    stabilizer.accept(detectedFrequencyHz, now)
+                if (estimate != null) {
+                    stabilizer.accept(
+                        frequencyHz = estimate.frequencyHz,
+                        confidence = estimate.confidence,
+                        timestamp = now
+                    )
                 }
 
-                val stableFrequencyHz = stabilizer.frequencyAt(now)
-                val reading = stableFrequencyHz?.let { frequencyHz ->
-                    val note = PitchDetector.describeNote(frequencyHz)
+                val stablePitch = stabilizer.readingAt(now)
+                val reading = stablePitch?.let { pitch ->
+                    val note = PitchDetector.describeNote(pitch.frequencyHz)
                     PitchReading(
-                        frequencyHz = frequencyHz,
+                        frequencyHz = pitch.frequencyHz,
                         noteName = note.name,
                         noteCents = note.centsFromNote,
-                        rmsLevel = rmsLevel
+                        rmsLevel = rmsLevel,
+                        confidence = pitch.confidence
                     )
                 }
 
@@ -144,6 +154,15 @@ class MicrophonePitchSource {
         }
     }
 
+    private suspend fun notifySignalLevel(
+        callback: (Double) -> Unit,
+        level: Double
+    ) {
+        withContext(Dispatchers.Main.immediate) {
+            callback(level)
+        }
+    }
+
     private suspend fun notifyError(
         callback: (String) -> Unit,
         message: String
@@ -153,84 +172,99 @@ class MicrophonePitchSource {
         }
     }
 
+    private data class StablePitch(
+        val frequencyHz: Double,
+        val confidence: Double
+    )
+
+    /**
+     * Rejects one-frame jumps, applies a three-frame median to small variations,
+     * and then uses a gentle logarithmic EMA for the displayed frequency.
+     */
     private class PitchStabilizer {
         private var stableFrequencyHz: Double? = null
+        private var stableConfidence = 0.0
         private var pendingFrequencyHz: Double? = null
+        private var pendingConfidence = 0.0
         private var pendingReadingCount = 0
         private var lastValidReadingAt = 0L
+        private val recentFrequencies = mutableListOf<Double>()
 
-        fun accept(rawFrequencyHz: Double, timestamp: Long) {
-            var adjustedFrequencyHz = rawFrequencyHz
+        fun accept(rawFrequencyHz: Double, confidence: Double, timestamp: Long) {
             val previousFrequencyHz = stableFrequencyHz
 
             if (previousFrequencyHz == null) {
-                stableFrequencyHz = adjustedFrequencyHz
+                stableFrequencyHz = rawFrequencyHz
+                stableConfidence = confidence
+                recentFrequencies.add(rawFrequencyHz)
                 clearPendingReading()
             } else {
-                adjustedFrequencyHz = correctOctaveJump(
-                    adjustedFrequencyHz,
-                    previousFrequencyHz
-                )
-
                 val differenceInCents = centsBetween(
-                    adjustedFrequencyHz,
+                    rawFrequencyHz,
                     previousFrequencyHz
                 )
 
                 if (abs(differenceInCents) <= MAX_SMOOTHING_DISTANCE_CENTS) {
+                    val medianFrequencyHz = medianFilter(rawFrequencyHz)
                     stableFrequencyHz = smoothFrequency(
                         previousFrequencyHz,
-                        adjustedFrequencyHz
+                        medianFrequencyHz
                     )
+                    stableConfidence = confidence
                     clearPendingReading()
                 } else {
-                    trackConsistentNewFrequency(adjustedFrequencyHz)
+                    trackConsistentNewFrequency(rawFrequencyHz, confidence)
                 }
             }
 
             lastValidReadingAt = timestamp
         }
 
-        fun frequencyAt(timestamp: Long): Double? {
+        fun readingAt(timestamp: Long): StablePitch? {
             val frequency = stableFrequencyHz
-            return if (frequency != null && timestamp - lastValidReadingAt < READING_HOLD_MILLIS) {
-                frequency
+            return if (
+                frequency != null &&
+                timestamp - lastValidReadingAt < READING_HOLD_MILLIS
+            ) {
+                StablePitch(frequency, stableConfidence)
             } else {
                 reset()
                 null
             }
         }
 
-        private fun trackConsistentNewFrequency(frequencyHz: Double) {
+        private fun medianFilter(frequencyHz: Double): Double {
+            recentFrequencies.add(frequencyHz)
+            if (recentFrequencies.size > MEDIAN_WINDOW_SIZE) {
+                recentFrequencies.removeAt(0)
+            }
+            return recentFrequencies.sorted()[recentFrequencies.size / 2]
+        }
+
+        private fun trackConsistentNewFrequency(
+            frequencyHz: Double,
+            confidence: Double
+        ) {
             val pending = pendingFrequencyHz
             val matchesPending = pending != null &&
                 abs(centsBetween(frequencyHz, pending)) < CONSISTENCY_DISTANCE_CENTS
 
             if (matchesPending) {
+                pendingFrequencyHz = smoothFrequency(pending!!, frequencyHz)
+                pendingConfidence = confidence
                 pendingReadingCount++
             } else {
                 pendingFrequencyHz = frequencyHz
+                pendingConfidence = confidence
                 pendingReadingCount = 1
             }
 
             if (pendingReadingCount >= REQUIRED_CONSISTENT_READINGS) {
                 stableFrequencyHz = pendingFrequencyHz
+                stableConfidence = pendingConfidence
+                recentFrequencies.clear()
+                stableFrequencyHz?.let(recentFrequencies::add)
                 clearPendingReading()
-            }
-        }
-
-        private fun correctOctaveJump(
-            frequencyHz: Double,
-            previousFrequencyHz: Double
-        ): Double {
-            val octaveDifference = centsBetween(frequencyHz, previousFrequencyHz)
-
-            return when {
-                octaveDifference in OCTAVE_MIN_CENTS..OCTAVE_MAX_CENTS ->
-                    frequencyHz / 2.0
-                octaveDifference in -OCTAVE_MAX_CENTS..-OCTAVE_MIN_CENTS ->
-                    frequencyHz * 2.0
-                else -> frequencyHz
             }
         }
 
@@ -242,11 +276,14 @@ class MicrophonePitchSource {
 
         private fun clearPendingReading() {
             pendingFrequencyHz = null
+            pendingConfidence = 0.0
             pendingReadingCount = 0
         }
 
         private fun reset() {
             stableFrequencyHz = null
+            stableConfidence = 0.0
+            recentFrequencies.clear()
             clearPendingReading()
             lastValidReadingAt = 0L
         }
@@ -256,16 +293,15 @@ class MicrophonePitchSource {
         const val SAMPLE_RATE_HZ = 44_100
         const val FRAME_SIZE = 4_096
         const val PCM_SCALE = 32_768.0
-        const val MIN_RMS_LEVEL = 0.012
+        const val MIN_RMS_LEVEL = 0.0065
 
         const val READING_HOLD_MILLIS = 500L
         const val MAX_SMOOTHING_DISTANCE_CENTS = 90.0
         const val CONSISTENCY_DISTANCE_CENTS = 45.0
         const val REQUIRED_CONSISTENT_READINGS = 3
+        const val MEDIAN_WINDOW_SIZE = 3
 
         const val PREVIOUS_FREQUENCY_WEIGHT = 0.72
         const val NEW_FREQUENCY_WEIGHT = 0.28
-        const val OCTAVE_MIN_CENTS = 1_080.0
-        const val OCTAVE_MAX_CENTS = 1_320.0
     }
 }
