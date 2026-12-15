@@ -5,14 +5,19 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -31,7 +36,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,11 +52,14 @@ import com.example.uketuner.data.TuningPresets
 import com.example.uketuner.data.centsBetween
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun UkeTunerScreen() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val composeView = LocalView.current
     val microphoneSource = remember { MicrophonePitchSource() }
     val coroutineScope = rememberCoroutineScope()
     val tuningPresets = TuningPresets.all
@@ -71,9 +82,19 @@ fun UkeTunerScreen() {
     var isChromaticMode by remember { mutableStateOf(false) }
     var isListening by remember { mutableStateOf(false) }
     var pitchReading by remember { mutableStateOf<PitchReading?>(null) }
+    var inputLevel by remember { mutableStateOf(0.0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var recordingJob by remember { mutableStateOf<Job?>(null) }
     var recordingSession by remember { mutableIntStateOf(0) }
+
+    // Keep the display awake only for an active tuning session. View.keepScreenOn
+    // is window-scoped; no permanent wake lock or background battery drain is used.
+    DisposableEffect(composeView, isListening) {
+        composeView.keepScreenOn = isListening
+        onDispose {
+            composeView.keepScreenOn = false
+        }
+    }
 
     val selectedPreset = tuningPresets[selectedPresetIndex]
     val detectedString = findDetectedString(
@@ -93,6 +114,7 @@ fun UkeTunerScreen() {
 
         errorMessage = null
         pitchReading = null
+        inputLevel = 0.0
         isListening = true
         recordingSession += 1
         val activeSession = recordingSession
@@ -101,11 +123,13 @@ fun UkeTunerScreen() {
             try {
                 microphoneSource.listen(
                     onReading = { pitchReading = it },
-                    onError = { errorMessage = it }
+                    onError = { errorMessage = it },
+                    onSignalLevel = { inputLevel = it }
                 )
             } finally {
                 if (recordingSession == activeSession) {
                     isListening = false
+                    inputLevel = 0.0
                     recordingJob = null
                 }
             }
@@ -118,6 +142,7 @@ fun UkeTunerScreen() {
         recordingJob = null
         isListening = false
         pitchReading = null
+        inputLevel = 0.0
     }
 
     DisposableEffect(Unit) {
@@ -197,6 +222,14 @@ fun UkeTunerScreen() {
 
                 Spacer(Modifier.height(14.dp))
 
+                SignalLevelIndicator(
+                    isListening = isListening,
+                    rmsLevel = inputLevel,
+                    pitchConfidence = pitchReading?.confidence
+                )
+
+                Spacer(Modifier.height(12.dp))
+
                 errorMessage?.let { message ->
                     Text(
                         text = message,
@@ -253,7 +286,7 @@ private fun PitchReadout(
     chromaticMode: Boolean
 ) {
     Text(
-        text = detectedString?.label ?: reading?.noteName ?: "—",
+        text = detectedString?.note ?: reading?.noteName ?: "—",
         color = Color.White,
         fontSize = 48.sp,
         fontWeight = FontWeight.Bold
@@ -262,13 +295,14 @@ private fun PitchReadout(
     Text(
         text = when {
             detectedString != null ->
-                "Detected string " + detectedString.label + " • target " + detectedString.note
+                "String ${detectedString.label} • target ${detectedString.note} • " +
+                    "${String.format(Locale.US, "%.1f", reading?.frequencyHz ?: 0.0)} Hz"
             reading != null ->
-                reading.noteName + " • " + "%.2f Hz".format(reading.frequencyHz)
+                "${reading.noteName} • ${String.format(Locale.US, "%.1f", reading.frequencyHz)} Hz"
             else -> "Pluck one string at a time"
         },
         color = TunerPalette.muted,
-        fontSize = 14.sp
+        fontSize = 13.sp
     )
 
     Spacer(Modifier.height(8.dp))
@@ -289,6 +323,25 @@ private fun PitchReadout(
         fontSize = 13.sp,
         letterSpacing = 1.sp
     )
+
+    centsDeviation?.let { cents ->
+        val roundedCents = cents.roundToInt()
+        val centsText = when {
+            roundedCents == 0 -> "0¢"
+            roundedCents > 0 -> "+${roundedCents}¢"
+            else -> "${roundedCents}¢"
+        }
+        Text(
+            text = centsText,
+            color = if (abs(cents) <= IN_TUNE_TOLERANCE_CENTS) {
+                TunerPalette.mint
+            } else {
+                TunerPalette.muted
+            },
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
 }
 
 @Composable
@@ -339,6 +392,64 @@ private fun TuningGuidance(
             text = "Chromatic mode detects any note from approximately D2 to F5.",
             color = TunerPalette.muted,
             fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun SignalLevelIndicator(
+    isListening: Boolean,
+    rmsLevel: Double,
+    pitchConfidence: Double?
+) {
+    val normalizedLevel = (rmsLevel / SIGNAL_METER_FULL_SCALE_RMS)
+        .toFloat()
+        .coerceIn(0f, 1f)
+    val signalColor = when {
+        !isListening -> TunerPalette.muted
+        rmsLevel < MIN_SIGNAL_RMS -> TunerPalette.amber
+        pitchConfidence != null && pitchConfidence >= MIN_DISPLAY_CONFIDENCE -> TunerPalette.mint
+        else -> TunerPalette.amber
+    }
+    val signalLabel = when {
+        !isListening -> "OFF"
+        rmsLevel < MIN_SIGNAL_RMS -> "QUIET INPUT"
+        pitchConfidence != null && pitchConfidence >= MIN_DISPLAY_CONFIDENCE -> "CLEAR SIGNAL"
+        else -> "NO CLEAR NOTE"
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "MIC",
+            color = TunerPalette.muted,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        Spacer(Modifier.width(9.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(TunerPalette.selectedPanel)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(normalizedLevel)
+                    .fillMaxHeight()
+                    .background(signalColor)
+            )
+        }
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = signalLabel,
+            color = signalColor,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }
@@ -402,3 +513,6 @@ private fun calculateCentsDeviation(
 
 private const val IN_TUNE_TOLERANCE_CENTS = 3.0
 private const val STATUS_HIGHLIGHT_TOLERANCE_CENTS = 5.0
+private const val MIN_SIGNAL_RMS = 0.0065
+private const val SIGNAL_METER_FULL_SCALE_RMS = 0.06
+private const val MIN_DISPLAY_CONFIDENCE = 0.82
