@@ -18,7 +18,8 @@ data class PitchReading(
     val frequencyHz: Double,
     val noteName: String,
     val noteCents: Double,
-    val rmsLevel: Double
+    val rmsLevel: Double,
+    val confidence: Double = 0.0
 )
 
 object TuningPresets {
