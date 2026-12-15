@@ -12,6 +12,7 @@ A native Android ukulele tuner built with Kotlin and Jetpack Compose.
 - Low-G, D tuning (A4–D4–F#4–B4), and baritone (D3–G3–B3–E4) presets
 - Chromatic mode
 - Cents deviation gauge with flat / sharp / in-tune feedback
+- Dark interface and custom adaptive launcher icon
 
 ## Build
 Requirements: Android Studio Ladybug or newer, JDK 17, Android SDK Platform 35.
