@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.core.content.ContextCompat
 import com.example.uketuner.audio.MicrophonePitchSource
 import com.example.uketuner.data.PitchReading
@@ -144,6 +146,12 @@ fun UkeTunerScreen() {
         isListening = false
         pitchReading = null
         inputLevel = 0.0
+    }
+
+    // Stop microphone capture when the activity is no longer visible (Home,
+    // app switch, screen lock, or leaving the activity).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        stopListening()
     }
 
     DisposableEffect(Unit) {
