@@ -83,7 +83,7 @@ class MicrophonePitchSource {
                 val now = SystemClock.elapsedRealtime()
                 if (estimate != null) {
                     stabilizer.accept(
-                        frequencyHz = estimate.frequencyHz,
+                        rawFrequencyHz = estimate.frequencyHz,
                         confidence = estimate.confidence,
                         timestamp = now
                     )
