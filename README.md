@@ -4,6 +4,10 @@ A native Android ukulele tuner built with Kotlin and Jetpack Compose.
 
 ## Features
 - Live microphone pitch detection, processed locally on the device
+- Confidence-gated YIN fundamental-frequency detection to reduce octave/harmonic mistakes
+- Median and exponential smoothing to keep the tuning indicator steady without hiding real string changes
+- Input-level feedback and rejection of quiet or non-periodic background sound
+- The display stays awake only while a tuning session is active
 - Standard G4–C4–E4–A4 tuning
 - Low-G, D tuning (A4–D4–F#4–B4), and baritone (D3–G3–B3–E4) presets
 - Chromatic mode
@@ -22,7 +26,7 @@ To build a debug APK, use **Build → Build Bundle(s) / APK(s) → Build APK(s)*
 The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Audio privacy
-The app does not request internet access. Microphone samples are analyzed in memory and are not saved or transmitted. For best results, pluck one string at a time in a quiet room.
+The app does not request internet access. Microphone samples are analyzed in memory and are not saved or transmitted. The microphone is started only after the user starts tuning and is released when tuning stops or the screen is disposed. The screen-awake flag is active only during a tuning session; no permanent wake lock is used. For best results, pluck one string at a time in a quiet room.
 
 ## Tuning references
 - Standard: G4 392.00 Hz, C4 261.63 Hz, E4 329.63 Hz, A4 440.00 Hz
@@ -48,7 +52,7 @@ The repository CI runs unit tests and builds a debug APK. It does not publish re
 ## Code structure
 
 - `data/` contains tuning presets and pitch-reading models.
-- `audio/` contains microphone capture, pitch detection, and signal stabilization.
+- `audio/` contains microphone capture, YIN pitch detection, and signal stabilization.
 - `ui/` contains the Compose screen, tuning controls, colors, and animated gauge.
 
 ## Privacy policy
